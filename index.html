@@ -325,7 +325,7 @@
    - Les cartes jouées sont mises de côté : la pioche s'épuise (bouton « remélanger »)
    ========================================================================= */
 
-const BUILD = "19 oct · 20h45";
+const BUILD = "24 déc · 21h40";
 
 /* ---------- données des cartes ---------- */
 const MOTS = ["ZÉRO","UN","DEUX","TROIS","QUATRE","CINQ","SIX","SEPT","HUIT","NEUF","DIX","ONZE","DOUZE"];
@@ -368,9 +368,8 @@ let undoStack = [];
 function freshState(){
   return { started:false, round:1, activeId:null, gameOver:false, winner:null,
            players:[], history:[], flip7:null, message:null, lastRound:null,
-           mode:"compile", compile:null, lastCompile:null };
+           prevRound:null, compile:null, lastCompile:null };
 }
-function player(){ return S.players.find(p => p.id === S.activeId); }
 /* ---------- logique pure (testable) ---------- */
 function numSum(cards){ return cards.filter(c=>c.t==="n").reduce((a,c)=>a+c.v,0); }
 function uniqueNums(cards){ return new Set(cards.filter(c=>c.t==="n").map(c=>c.v)).size; }
@@ -555,12 +554,10 @@ function fitCards(){
 function render(){
   const root = el("app");
   if (!S) S = freshState();
-  if (S.mode === undefined) S.mode = "compile";
   if (!S.started) return renderSetup(root);
   if (S.gameOver) return renderWin(root);
-  if (S.lastRound) return renderRoundEnd(root);
   if (S.compile) return renderCompile(root);
-  renderTable(root);
+  renderCompileIntro(root);
 }
 
 /* un message ne reste pas au milieu du chemin : il part tout seul après 6 s, ou au toucher */
@@ -603,19 +600,7 @@ if (typeof window !== "undefined" && window.addEventListener){
 function renderSetup(root){
   root.innerHTML = `
     <h1><span class="logo">7</span><span>Flip&nbsp;7<br><span class="tagline">compteur de points</span></span></h1>
-    <p class="muted small">Premier à <b style="color:var(--gold)">${CIBLE}</b> points. Choisis comment entrer les points.</p>
-    <div class="panel">
-      <h2>Méthode</h2>
-      <div class="row">
-        <button class="btn ${S.mode === "compile" ? "primary" : "ghost"}" id="mCompile" style="flex:1">
-          Compilation en fin de manche</button>
-        <button class="btn ${S.mode === "live" ? "primary" : "ghost"}" id="mLive" style="flex:1">
-          Suivi en direct</button>
-      </div>
-      <p class="small muted">${S.mode === "compile"
-        ? "Pendant la manche on ne touche pas à l'app : à la fin, tu compiles les cartes de chaque joueur un par un."
-        : "Tu cliques les cartes au fur et à mesure : saut, Flip 7 et Seconde chance se détectent tout seuls."}</p>
-    </div>
+    <p class="muted small">Premier à <b style="color:var(--gold)">${CIBLE}</b> points. Tu pointes en fin de manche, joueur par joueur.</p>
     <div class="panel grow" style="flex:1 1 auto;min-height:0">
       <h2 style="flex:0 0 auto">Joueurs</h2>
       <div class="plist" id="plist" style="overflow-y:auto;min-height:0;flex:1 1 auto"></div>
@@ -629,9 +614,6 @@ function renderSetup(root){
       Seconde chance, STOP, Trois à la suite : aucun point. La compilation ne demande que les
       cartes Numéro et les Bonus.
     </p>`;
-  const setMode = (m) => { S.mode = m; if (m === "compile") S.compile = null; save(); render(); };
-  el("mCompile").onclick = () => setMode("compile");
-  el("mLive").onclick = () => setMode("live");
   const list = el("plist");
   S.players.forEach((p, i) => {
     const row = document.createElement("div");
@@ -681,74 +663,6 @@ function renderSetup(root){
     save(); render();
   };
   el("start").onclick = () => { if (!checkNames()) return; startGame(true); };
-}
-
-/* ----- table de jeu ----- */
-function renderTable(root){
-  if (S.mode === "compile") return renderCompileIntro(root);
-  const p = player();
-  const actives = S.players.filter(x => x.status === "active");
-  const forced = p && p.forced > 0;
-  root.innerHTML = `
-    <div class="topbar">
-      <div class="row nowrap" style="gap:7px;min-width:0">
-        <span class="badge">Manche <b>${S.round}</b></span>
-        <span class="badge">${actives.length} en jeu</span>
-      </div>
-      <div class="row nowrap" style="gap:6px;flex:0 0 auto">
-        <button class="btn ghost small" id="undo" style="width:44px;padding:0" title="Annuler la dernière action" aria-label="Annuler"><svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5 4 10l5 5"/><path d="M4 10h8a6 6 0 0 1 0 12h-1"/></svg></button>
-        <button class="btn ghost small" id="scores" style="width:40px;padding:0" title="Voir les points" aria-label="Voir les points"><svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M5 19v-6M11 19V6M17 19v-4"/></svg></button>
-        <button class="btn ghost small" id="menu" style="width:40px;padding:0" title="Menu" aria-label="Menu"><svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
-      </div>
-    </div>
-    ${S.message ? `<div class="banner ${S.message.bad ? "bad" : ""}">${S.message.txt}</div>` : ""}
-    ${forced ? `<div class="banner"><b>${esc(p.name)}</b> doit retourner ${p.forced} carte${p.forced > 1 ? "s" : ""} de plus (Trois à la suite).</div>` : ""}
-
-
-    <div class="panel grow" style="flex:0 1 auto;max-height:29vh;overflow-y:auto;min-height:0">
-      <h2>Joueurs — ${esc(p ? p.name : "")} joue</h2>
-      <div id="players"></div>
-    </div>
-
-    <div class="trays">
-      <div class="row" style="justify-content:space-between">
-        <b>Cartes piochées</b>
-        <span class="small muted ellip">clic = carte pour ${esc(p ? p.name : "—")}${actives.length === 2 && !forced ? " · le donneur offre une carte à chacun" : ""}</span>
-      </div>
-      <div class="tray" id="tnum" data-n="13"></div>
-      <div class="tray" id="tbonus" data-n="6"></div>
-      <div class="tray" id="tspec" data-n="3"></div>
-    </div>
-    <div class="bottombar">
-      <button class="btn primary" id="stay" style="width:100%">Stopper ${esc(p ? p.name : "")} — encaisser</button>
-    </div>`;
-
-  const pl = el("players");
-  S.players.forEach(pl2 => pl.appendChild(playerRow(pl2)));
-  pl.querySelectorAll("[data-pick]").forEach(node => node.addEventListener("click", e => {
-    S.activeId = e.currentTarget.dataset.pick; S.message = null; save(); render();
-  }));
-
-  const tn = el("tnum"), tb = el("tbonus"), ts = el("tspec");
-  for (let v = 0; v <= 12; v++){
-    const wrap = document.createElement("div");
-    wrap.innerHTML = cardHTML("n", v).replace('class="card', 'class="card pick');
-    tn.appendChild(wrap.firstChild);
-  }
-  BONUS.forEach(b => {
-    const w = document.createElement("div"); w.innerHTML = cardHTML("b", b.k).replace('class="card','class="card pick');
-    tb.appendChild(w.querySelector(".card")); });
-  SPEC.forEach(s => {
-    const w = document.createElement("div"); w.innerHTML = cardHTML("s", s.k).replace('class="card','class="card pick');
-    ts.appendChild(w.querySelector(".card")); });
-
-  document.querySelectorAll(".tray .card").forEach(c => c.addEventListener("click", e => {
-    const b = e.currentTarget; draw(b.dataset.kind, b.dataset.key);
-  }));
-  el("stay").onclick = recall;
-  el("undo").onclick = undo;
-  el("menu").onclick = openMenu;
-  const sb = el("scores"); if (sb) sb.onclick = openScores;
 }
 
 /* ============ MODE COMPILATION (saisie joueur par joueur en fin de manche) ============ */
@@ -985,14 +899,6 @@ function scorePop(){
   n.classList.add("pop");
   setTimeout(() => { try { n.classList.remove("pop"); } catch(e){} }, 430);
 }
-/* petite secousse du joueur (saut/bust) */
-function shakePlayer(id){
-  if (typeof document === "undefined" || typeof document.querySelector !== "function") return;
-  const n = document.querySelector('.player[data-id="' + id + '"]');
-  if (!n || !n.classList) return;
-  n.classList.add("shake");
-  setTimeout(() => { try { n.classList.remove("shake"); } catch(e){} }, 470);
-}
 /* confettis + flash : superposés, jamais cliquables, retirés tout seuls.
    Enveloppé dans try/catch : dans un environnement sans vrai DOM (tests), on ne fait rien. */
 function celebrate(txt){
@@ -1028,61 +934,6 @@ function celebrate(txt){
     }
     setTimeout(() => { try { if (wrap.remove) wrap.remove(); } catch(e){} }, 2500);
   } catch(e){ /* décor seulement : jamais bloquant */ }
-}
-
-function playerRow(p){
-  const node = document.createElement("div");
-  const isActive = p.id === S.activeId && p.status === "active";
-  node.className = "player " + p.status + (isActive ? " active" : "");
-  node.dataset.id = p.id;
-  const tags = [];
-  if (p.status === "busted") tags.push('<span class="tag bust">a sauté — 0</span>');
-  if (p.status === "stopped") tags.push('<span class="tag stop">a stoppé — ' + roundScore(p.cards, false) + '</span>');
-  if (p.status === "frozen") tags.push('<span class="tag frozen">stoppé par un STOP — ' + (p.banked ?? 0) + '</span>');
-  if (p.chance && p.status === "active") tags.push('<span class="tag">Seconde chance en main</span>');
-  if (p.forced > 0) tags.push('<span class="tag">doit tirer ' + p.forced + '</span>');
-  node.innerHTML = `
-    <div class="phead">
-      <div class="row" style="gap:8px">
-        <span class="avatar" style="background:${p.color};width:24px;height:24px;font-size:12px">${initial(p.name)}</span>
-        <span class="pname" style="font-size:15px">${esc(p.name)}</span>
-        ${tags.join(" ")}
-      </div>
-      <div style="text-align:right">
-        <div class="ptotal">${p.total}</div>
-        <div class="sub">${p.status === "active" ? "manche : " + roundScore(p.cards, false) : ""}</div>
-      </div>
-    </div>
-    ${p.cards.length ? `<div class="pline">${p.cards.map(c => cardHTML(c.t, c.t === "n" ? c.v : c.k)).join("")}</div>` : ""}`;
-  if (p.status === "active"){
-    node.style.cursor = "pointer";
-    node.dataset.pick = p.id;
-  }
-  return node;
-}
-
-/* ----- fin de manche ----- */
-function renderRoundEnd(root){
-  const rows = S.lastRound;
-  const best = Math.max(...rows.map(r => r.s));
-  root.innerHTML = `
-    <div class="topbar"><span class="badge">Fin de la manche ${S.round}</span></div>
-    ${S.flip7 ? `<div class="banner"><b>FLIP 7 !</b> ${esc(S.flip7)} a retourné 7 Numéros différents — la manche s'arrête tout de suite (+15).</div>` : ""}
-    <div class="panel grow" style="overflow-y:auto;min-height:0">
-      ${barsHTML(rows.map(r => r.s))}
-      <div class="small muted" style="line-height:1.45">
-        ${rows.map((r, i) => `<div><b style="color:${S.players[i].color}">${esc(r.n)}</b> ${esc(r.d || explainScore(S.players[i].cards, false))}</div>`).join("")}
-      </div>
-    </div>
-    <div class="row">
-      <button class="btn primary" id="next" style="flex:1">Manche ${S.round + 1} →</button>
-      <button class="btn ghost" id="fix">${S.mode === "compile" ? "Corriger la compilation" : "Corriger"}</button>
-    </div>`;
-  el("next").onclick = nextRound;
-  el("fix").onclick = () => {
-    if (S.mode === "compile" && S.lastCompile){ fixLastCompile(); return; }
-    S.lastRound = null; save(); render();
-  };
 }
 
 /* ----- fin de partie ----- */
@@ -1211,20 +1062,13 @@ function openMenu(){
         <button class="btn primary small" id="addp" style="flex:0 0 auto">Ajouter</button>
       </div>
       ${installPrompt ? '<button class="btn primary" id="minstall">Installer sur l\'écran d\'accueil</button>' : ""}
-      <button class="btn ghost" id="mswitch">Méthode : ${S.mode === "compile" ? "compilation en fin de manche" : "suivi en direct"} ⇄</button>
-      ${S.mode === "compile" && !S.compile ? '<button class="btn ghost" id="mcompile">Compiler cette manche maintenant</button>' : ""}
+      ${!S.compile ? '<button class="btn ghost" id="mcompile">Compiler cette manche maintenant</button>' : ""}
       ${S.lastCompile ? '<button class="btn ghost" id="mfix">Corriger la manche précédente</button>' : ""}
       <button class="btn ghost" id="rreset">Reprendre la manche (cartes rendues)</button>
       <button class="btn danger" id="rend">Terminer la partie</button>
       <button class="btn" id="close">Fermer</button>
     </div>
     <p class="small muted" style="text-align:center;margin:8px 0 0">Version ${BUILD}</p>`, (m, close) => {
-      m.querySelector("#mswitch").onclick = () => {
-        S.mode = S.mode === "compile" ? "live" : "compile";
-        S.compile = null; S.message = null;
-        if (S.mode === "live"){ S.players.forEach(x => { x.status = "active"; x.forced = 0; }); S.activeId = S.players[0].id; }
-        save(); close(); render();
-      };
       const mf = m.querySelector("#mfix");
       if (mf) mf.onclick = () => { close(); fixLastCompile(); };
       const mc = m.querySelector("#mcompile");
@@ -1252,7 +1096,7 @@ function openMenu(){
 function snapshot(){
   undoStack.push(JSON.stringify({ players: S.players, activeId: S.activeId,
     round: S.round, flip7: S.flip7, lastRound: S.lastRound, message: S.message,
-    compile: S.compile || null, mode: S.mode, lastCompile: S.lastCompile || null }));
+    compile: S.compile || null, lastCompile: S.lastCompile || null }));
   if (undoStack.length > 120) undoStack.shift();
 }
 function undo(){
@@ -1272,135 +1116,6 @@ function save(){
   try { localStorage.setItem("flip7undo", JSON.stringify(undoStack.slice(-40))); } catch(e){}
 }
 
-/** applique une carte piochée par le joueur actif */
-function draw(kind, key){
-  const p = player();
-  if (!p || p.status !== "active"){ S.message = { txt:"Personne n'est en jeu — utilise le menu pour recommencer la manche.", bad:true }; render(); return; }
-  snapshot();
-
-  if (kind === "n"){
-    const v = +key;
-    const deja = p.cards.some(c => c.t === "n" && c.v === v);
-    if (deja){
-      if (p.chance){                       // Seconde chance jetée
-        p.chance = false;
-        S.message = { txt:`${p.name} a pioché un ${v} en double : Seconde chance jetée, il reste en jeu.` };
-      } else {
-        p.status = "busted"; p.cards = [];
-        S.message = { txt:`💥 ${p.name} a pioché un ${v} en double : il saute et marque 0 pour la manche.`, bad:true };
-        afterDraw();
-        shakePlayer(p.id);
-        return;
-      }
-    } else {
-      p.cards.push({ t:"n", v });
-      S.message = null;
-      if (uniqueNums(p.cards) >= 7){
-        S.flip7 = p.name;
-        celebrate("FLIP 7 !");
-        endRound();
-        return;
-      }
-    }
-  } else if (kind === "b"){
-    p.cards.push({ t:"b", k:key });
-    S.message = null;
-  } else if (kind === "s"){
-    if (key === "chance"){
-      if (!p.chance){ p.chance = true; S.message = null; }
-      else { giveChance(p); return; }
-    } else if (key === "stop" || key === "trois"){
-      S.message = { txt:`${key === "stop" ? "STOP" : "TROIS À LA SUITE"} — choisis la cible.` };
-      save(); render();
-      targetModal(key, p);
-      return;
-    }
-  }
-  afterDraw();
-}
-
-function afterDraw(){
-  const p = player();
-  // Trois à la suite : le joueur ciblé enchaîne ses tirages
-  if (p && p.status === "active" && p.forced > 0){ p.forced--; }
-  if (p && p.status === "active" && p.forced > 0){ save(); render(); return; }
-  advance();
-  save(); render();
-}
-function advance(){
-  const actives = S.players.filter(x => x.status === "active");
-  if (!actives.length){ endRound(); return; }
-  const i = actives.findIndex(x => x.id === S.activeId);
-  S.activeId = actives[(i + 1) % actives.length].id;
-}
-function targetModal(action, self){
-  const targets = S.players.filter(x => x.status === "active");
-  const only = targets.length <= 1;
-  const body = targets.map(t => `<button class="btn ghost" data-t="${t.id}" style="width:100%;margin-bottom:7px"
-      ${only && t.id !== self.id ? "disabled" : ""}>${esc(t.name)}${t.id === self.id ? " (moi)" : ""}
-      <span class="muted small"> — manche : ${roundScore(t.cards, false)}</span></button>`).join("");
-  modal(`<h3>${action === "stop" ? "STOP" : "TROIS À LA SUITE"} — cible</h3>
-    <p class="small muted">${action === "stop"
-      ? "Le joueur ciblé sort de la manche et encaisse ses points."
-      : "Le joueur ciblé doit retourner 3 cartes de suite."}</p>${body}`,
-    (m, close) => {
-      m.querySelectorAll("[data-t]").forEach(b => b.onclick = () => {
-        const t = S.players.find(x => x.id === b.dataset.t);
-        if (action === "stop"){
-          t.banked = roundScore(t.cards, false);
-          t.status = "frozen";
-          S.message = { txt:`🧊 ${t.name} a été stoppé : il encaisse ${t.banked} points.` };
-        } else {
-          t.forced = 3; S.activeId = t.id;
-          S.message = { txt:`↻ ${t.name} doit retourner 3 cartes de suite.` };
-        }
-        close();
-        const act = S.players.filter(x => x.status === "active");
-        if (!act.length) endRound(); else { if (action === "stop") advance(); save(); render(); }
-      });
-    });
-}
-function giveChance(self){
-  const targets = S.players.filter(x => x.status === "active" && !x.chance && x.id !== self.id);
-  if (!targets.length){
-    S.message = { txt:"Autre Seconde chance piochée : personne pour la prendre, elle est jetée." };
-    save(); render(); return;
-  }
-  modal(`<h3>Seconde chance en double</h3><p class="small muted">Tu en as déjà une : donne celle-ci à un autre joueur.</p>` +
-    targets.map(t => `<button class="btn ghost" data-t="${t.id}" style="width:100%;margin-bottom:7px">${esc(t.name)}</button>`).join(""),
-    (m, close) => m.querySelectorAll("[data-t]").forEach(b => b.onclick = () => {
-      const t = S.players.find(x => x.id === b.dataset.t); t.chance = true;
-      S.message = { txt:`${t.name} reçoit la Seconde chance.` }; close(); save(); render();
-    }));
-}
-function recall(){
-  const p = player();
-  if (!p || p.status !== "active") return;
-  snapshot();
-  p.status = "stopped";
-  S.message = { txt:`${p.name} stoppe et encaisse ${roundScore(p.cards, false)} points.` };
-  const act = S.players.filter(x => x.status === "active");
-  if (!act.length) endRound(); else { advance(); save(); render(); }
-}
-function endRound(){
-  const rows = [];
-  S.players.forEach(p => {
-    let sc = 0;
-    if (p.status === "busted") sc = 0;
-    else if (p.status === "frozen") sc = p.banked ?? roundScore(p.cards, false);
-    // le +15 du Flip 7 va uniquement à celui qui l'a réalisé
-    else sc = roundScore(p.cards, p.name === S.flip7);
-    p.total += sc;
-    rows.push({ n: p.name, s: sc, d: p.status === "busted" ? "a sauté — 0 point"
-      : p.status === "frozen" ? "stoppé par un STOP — " + sc + " points"
-      : explainScore(p.cards, p.name === S.flip7) });
-  });
-  S.history.push(rows);
-  S.lastRound = rows;
-  const w = S.players.find(p => p.total >= CIBLE);
-  if (w){ S.gameOver = true; S.winner = w.name; }
-  save(); render();
-}
 function nextRound(keep){
   S.round++;
   S.flip7 = null; S.lastRound = null; S.message = null; S.compile = null;
